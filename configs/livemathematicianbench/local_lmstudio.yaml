@@ -1,0 +1,66 @@
+# SkillOpt — LiveMathematicianBench on a local LM Studio endpoint (fully offline).
+#
+# Both roles (optimizer + target) run on the same local model served by
+# LM Studio's OpenAI-compatible server. No cloud calls. Text-only, small split
+# (35 / 18 / 124) — a good first local run to validate the loop end to end.
+#
+# Prerequisites:
+#   1. In LM Studio: load `qwen3.6-35b-a3b-mtp@q8_0` and start the local
+#      server (Developer tab → Start Server). Default address: localhost:1234.
+#   2. Materialize the split at `data/livemathematicianbench_split`. The repo
+#      ships only ID manifests (`data/livemathematicianbench_id_split/`), not
+#      runnable payloads — hydrate the full examples from HuggingFace
+#      (LiveMathematicianBench/LiveMathematicianBench) into train/val/test
+#      items.json under `data/livemathematicianbench_split`. See data/README.md.
+#
+# Run:
+#   python scripts/train.py --config configs/livemathematicianbench/local_lmstudio.yaml \
+#       --out_root outputs/livemath_local
+#
+_base_: ../_base_/default.yaml
+
+model:
+  backend: qwen_chat
+  # qwen_chat is a generic OpenAI-compatible HTTP backend; works for both roles.
+  optimizer_backend: qwen_chat
+  target_backend: qwen_chat
+
+  # Model name = the `model` field sent to LM Studio. Must match the loaded model.
+  optimizer: Qwen3.6-35B-A3B-MTP-GGUF
+  target: Qwen3.6-35B-A3B-MTP-GGUF
+
+  # LM Studio OpenAI-compatible server. Shared base_url covers both roles.
+  qwen_chat_base_url: http://localhost:8080/v1
+  qwen_chat_api_key: "sk-lm-bUVgLqjC:faqX7OP35fmzrfDcCD6z"
+  qwen_chat_temperature: "0.7"
+  qwen_chat_enable_thinking: "true" # Qwen3 thinking off (faster, saves budget).
+  qwen_chat_timeout_seconds: "1800" # Big local model → generous per-call timeout.
+  qwen_chat_max_tokens:
+    "32655" # Must be >= env.max_completion_tokens below,
+    # else the backend caps completions (default 8000).
+
+  reasoning_effort: "" # Ignored by qwen_chat; kept empty for clarity.
+
+train:
+  train_size: 0 # 0 = use the whole train split (35 items).
+  batch_size: 40
+  accumulation: 1
+
+gradient:
+  analyst_workers: 1 # Throttled: all optimizer calls hit one local endpoint.
+
+env:
+  name: livemathematicianbench
+  skill_init: skillopt/envs/livemathematicianbench/skills/initial.md
+  split_mode: split_dir
+  split_dir: data/livemathematicianbench_split # Materialize this first (see header).
+  data_path: ""
+  split_output_dir: ""
+  max_turns: 1
+  max_completion_tokens: 32655
+  exec_timeout: 1800
+  workers: 1 # Throttled: single local server serves limited concurrency.
+  limit: 0
+  shuffle_choices: true
+  use_theorem: falset
+  use_sketch: false

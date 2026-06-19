@@ -1,0 +1,60 @@
+# SkillOpt — SearchQA on a local LM Studio endpoint (fully offline).
+#
+# Both roles (optimizer + target) run on the same local model served by
+# LM Studio's OpenAI-compatible server. No cloud calls. Full 400-item
+# training split — a real local training run (10 skill updates/epoch × 4 epochs).
+#
+# Prerequisites:
+#   1. In LM Studio: load `qwen3.6-35b-a3b-mtp@q8_0` and start the local
+#      server (Developer tab → Start Server). Default address: localhost:1234.
+#   2. The split is already materialized at `data/searchqa_split` — no
+#      hydration step required.
+#
+# Run:
+#   python scripts/train.py --config configs/searchqa/local_lmstudio.yaml \
+#       --out_root outputs/searchqa_local
+#
+_base_: ../_base_/default.yaml
+
+model:
+  backend: qwen_chat
+  # qwen_chat is a generic OpenAI-compatible HTTP backend; works for both roles.
+  optimizer_backend: qwen_chat
+  target_backend: qwen_chat
+
+  # Model name = the `model` field sent to LM Studio. Must match the loaded model.
+  optimizer: Qwen3.6-35B-A3B-MTP-GGUF
+  target: Qwen3.6-35B-A3B-MTP-GGUF
+
+  # LM Studio OpenAI-compatible server. Shared base_url covers both roles.
+  qwen_chat_base_url: http://localhost:8080/v1
+  qwen_chat_api_key: "sk-lm-bUVgLqjC:faqX7OP35fmzrfDcCD6z"
+  qwen_chat_temperature: "1.0" # Qwen3 recommendation for thinking mode.
+  qwen_chat_enable_thinking: "true" # reasoning_effort: medium equivalent for Qwen3.
+  qwen_chat_timeout_seconds: "1800" # Big local model → generous per-call timeout.
+  qwen_chat_max_tokens:
+    "16384" # Must be >= env.max_completion_tokens below,
+    # else the backend caps completions (default 8000).
+
+  reasoning_effort: "" # Ignored by qwen_chat; kept empty for clarity.
+
+train:
+  train_size: 400 # Full training split.
+  batch_size: 40
+  accumulation: 1
+
+gradient:
+  analyst_workers: 1 # Throttled: all optimizer calls hit one local endpoint.
+
+env:
+  name: searchqa
+  skill_init: skillopt/envs/searchqa/skills/initial.md
+  split_mode: split_dir
+  split_dir: data/searchqa_split
+  data_path: ""
+  split_output_dir: ""
+  max_turns: 1
+  max_completion_tokens: 16384
+  exec_timeout: 1800
+  workers: 1 # Throttled: MTP model does not support request-level parallelism.
+  limit: 0
