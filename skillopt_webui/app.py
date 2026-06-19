@@ -604,34 +604,34 @@ def build_ui():
                     for bench_dir in sorted(base.iterdir()):
                         if not bench_dir.is_dir():
                             continue
+                        # Steps: num_epochs from bench-level config.json
+                        steps = "—"
+                        cfg_file = bench_dir / "config.json"
+                        if cfg_file.exists():
+                            try:
+                                c = json.loads(cfg_file.read_text())
+                                steps = str(c.get("num_epochs", "—"))
+                            except Exception:
+                                pass
                         for run_dir in sorted(bench_dir.iterdir()):
                             if not run_dir.is_dir():
                                 continue
-                            cfg_file = run_dir / "config.yaml"
+                            # Best Score: mean hard accuracy from per-experiment results.jsonl
                             score = "—"
-                            steps = "—"
-                            if cfg_file.exists():
+                            results_file = run_dir / "results.jsonl"
+                            if results_file.exists():
                                 try:
-                                    c = yaml.safe_load(cfg_file.read_text())
-                                    steps = str(c.get("train", {}).get("num_steps", "—"))
-                                except Exception:
-                                    pass
-                            # Try to find best score from logs
-                            for log_f in run_dir.glob("**/*.jsonl"):
-                                try:
-                                    with open(log_f) as f:
+                                    hard_scores = []
+                                    with open(results_file) as f:
                                         for line in f:
                                             d = json.loads(line)
-                                            if "score" in d:
-                                                score = f"{d['score']:.4f}"
+                                            if "hard" in d:
+                                                hard_scores.append(float(d["hard"]))
+                                    if hard_scores:
+                                        score = f"{sum(hard_scores) / len(hard_scores):.4f}"
                                 except Exception:
                                     pass
-                            rows.append([
-                                run_dir.name,
-                                bench_dir.name,
-                                score,
-                                steps,
-                            ])
+                            rows.append([run_dir.name, bench_dir.name, score, steps])
                     return rows
 
                 scan_btn.click(scan_outputs, output_dir, results_table)
